@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<title>LINE風チャット</title>
+<style>
+  body { font-family: sans-serif; }
+  #chat { height:300px; overflow:auto; border:1px solid #ccc; padding:5px; margin-bottom:5px; }
+  .msg { margin:5px 0; padding:5px; border-radius:5px; }
+  .me { background-color:#aaf; text-align:right; }
+  .other { background-color:#eee; text-align:left; }
+</style>
+</head>
+<body>
+
+<h2>LINE風チャット</h2>
+
+<select id="roomSelect">
+  <option value="general">一般</option>
+  <option value="group1">グループ1</option>
+  <option value="group2">グループ2</option>
+</select>
+<br>
+
+<div id="chat"></div>
+
+<input id="text" type="text" placeholder="メッセージ">
+<button id="send">送信</button>
+
+<script>
+(function(){
+  const chatEl = document.getElementById('chat');
+  const input = document.getElementById('text');
+  const sendBtn = document.getElementById('send');
+  const roomSelect = document.getElementById('roomSelect');
+
+  const username = prompt("あなたのユーザー名を入力してください") || "匿名";
+
+  // ここを Render の Web Service URL に変更
+  const SERVER_WS = "wss://line-chat-server.onrender.com";
+  let ws = null;
+
+  function loadMsgs(){ return JSON.parse(localStorage.getItem('msgs')||'[]'); }
+  function saveMsgs(msgs){ localStorage.setItem('msgs', JSON.stringify(msgs)); }
+
+  function render(){
+    chatEl.innerHTML = '';
+    const msgs = loadMsgs();
+    msgs.forEach(m => {
+      if(m.room !== roomSelect.value) return;
+      const d = document.createElement('div');
+      d.className = 'msg ' + (m.who==='me'?'me':'other');
+      d.innerHTML = `<b>${m.from}</b>: ${m.text}<br><small>${new Date(m.t).toLocaleTimeString()}</small>`;
+      chatEl.appendChild(d);
+    });
+    chatEl.scrollTop = chatEl.scrollHeight;
+  }
+
+  function sendText(text){
+    if(!text.trim()) return;
+    const room = roomSelect.value;
+    const msgs = loadMsgs();
+    const m = {id:Date.now()+Math.floor(Math.random()*1000), who:'me', text:text, t:Date.now(), from:username, room:room};
+    msgs.push(m);
+    saveMsgs(msgs);
+    render();
+
+    if(ws && ws.readyState===WebSocket.OPEN){
+      ws.send(JSON.stringify({type:'message', data:m}));
+    }
+  }
+
+  sendBtn.addEventListener('click', ()=>{ sendText(input.value); input.value=''; input.focus(); });
+  input.addEventListener('keydown', e => { if(e.key==='Enter'){ sendText(input.value); input.value=''; } });
+
+  if(SERVER_WS){
+    try{
+      ws = new WebSocket(SERVER_WS);
+      ws.addEventListener('open', ()=>console.log('WebSocket接続成功'));
+      ws.addEventListener('message', ev=>{
+        try{
+          const obj = JSON.parse(ev.data);
+          if(obj.type === 'message'){
+            const msgs = loadMsgs();
+            msgs.push(obj.data);
+            saveMsgs(msgs);
+            render();
+          }
+        }catch(e){ console.error(e); }
+      });
+      ws.addEventListener('close', ()=>console.log('WebSocket切断'));
+    }catch(e){
+      console.error('WebSocket接続失敗', e);
+    }
+  }
+
+  render();
+})();
+</script>
+
+</body>
+</html>
